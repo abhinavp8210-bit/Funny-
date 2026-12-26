@@ -1,0 +1,460 @@
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drama Video Generator</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080810;color:white;
+ font-family:Arial,sans-serif;text-align:center;
+ padding:22px 14px;
+}
+h1{
+ color:#ffd76a;font-size:30px;
+ text-shadow:0 0 18px #ff9d00;
+}
+p{color:#c8c8d8}
+.panel{
+ max-width:650px;margin:20px auto;
+ background:#151522;border:1px solid #45405b;
+ border-radius:20px;padding:20px;
+ box-shadow:0 0 30px #000;
+}
+input{
+ width:100%;padding:14px;margin:9px 0;
+ border-radius:10px;border:1px solid #555;
+ background:#090912;color:white;font-size:16px;
+}
+button{
+ border:0;border-radius:12px;padding:14px 22px;
+ margin:8px;background:linear-gradient(90deg,#ff9d00,#ffdc76);
+ color:#17100a;font-weight:bold;font-size:16px;
+ cursor:pointer;
+}
+button:disabled{opacity:.5}
+canvas{
+ width:100%;height:auto;border-radius:14px;
+ background:#111;margin-top:15px;
+}
+#status{color:#ffd76a;font-weight:bold}
+.small{font-size:12px;color:#aaa}
+</style>
+</head>
+<body>
+
+<h1>🎬 DRAMA VIDEO STUDIO</h1>
+<p>Apna naam aur photo daalo. 20 scenes ki comedy video banao!</p>
+
+<div class="panel">
+ <input id="personName" placeholder="Yahan naam likho..." maxlength="30">
+ <input id="photoInput" type="file" accept="image/*">
+ <button id="previewBtn">👀 Preview Dekho</button>
+ <button id="makeBtn">🎥 Video Banao & Download</button>
+ <p id="status">Ready for drama? 😎</p>
+ <canvas id="screen" width="1280" height="720"></canvas>
+ <p class="small">
+ Video WebM format mein download hogi.
+ Hindi narration browser mein sunai degi, lekin downloaded
+ video mein narration ki audio include nahi hogi.
+ </p>
+</div>
+
+<script>
+const canvas=document.getElementById("screen");
+const ctx=canvas.getContext("2d");
+const nameInput=document.getElementById("personName");
+const photoInput=document.getElementById("photoInput");
+const statusText=document.getElementById("status");
+const makeBtn=document.getElementById("makeBtn");
+
+let photo=null;
+let playing=false;
+let previewing=false;
+let startTime=0;
+let lastScene=-1;
+let audioContext=null;
+let musicTimer=null;
+let recorder=null;
+let chunks=[];
+
+const scenes=[
+ ["BREAKING NEWS!","Aaj ki sabse badi khabar!"],
+ ["EMERGENCY ALERT","Kripya apni kursi pakad lijiye!"],
+ ["SPECIAL ENTRY","Hamare superstar aa chuke hain!"],
+ ["BRAIN SCANNER","Dimaag scan ho raha hai... signal weak hai!"],
+ ["PERSONALITY REPORT","Attitude 100%, logic loading..."],
+ ["SECRET QUESTION","Aakhir itna drama kyun hota hai?"],
+ ["EXCUSE GENERATOR","Bahane banane mein PhD hasil!"],
+ ["MINI GAME","5 second mein apni kismat badlo!"],
+ ["MYSTERY GIFT","Gift mein mila... ek aur tension!"],
+ ["HIGH COURT","Judge sahab bhi hairaan hain!"],
+ ["CID INVESTIGATION","Daya, kuch toh gadbad hai!"],
+ ["POLICE INTERROGATION","Sach sach batao, drama kisne kiya?"],
+ ["BOLLYWOOD TRAILER","Ek naam, hazaar kahaniyan!"],
+ ["NAKHRA METER","Nakhre ka meter toot gaya!"],
+ ["PUBLIC VOTING","Public ko chahiye aur drama!"],
+ ["SECRET MISSION","Mission: Aaj shaant rehna!"],
+ ["COUNTDOWN","Ab hone wala hai bada dhamaka!"],
+ ["GRAND ENTRY","Taaliyan rukni nahi chahiye!"],
+ ["FINAL WARNING","Itna famous hona bhi theek nahi!"],
+ ["THE GRAND FINALE","Legend kabhi normal nahi hote!"]
+];
+
+const subtitles=[
+ "News channel bhi shock mein hai!",
+ "Situation control se bahar ja rahi hai!",
+ "Camera ready, spotlight ready!",
+ "Dimaag mein 100 tabs open hain!",
+ "Confidence full, battery low!",
+ "Jawab dena optional hai!",
+ "Excuses ki factory chal rahi hai!",
+ "Jeet gaye toh credit khud ko dena!",
+ "Is gift ko sambhal ke rakhna!",
+ "Faisla ab public karegi!",
+ "Investigation jaari hai!",
+ "Chup rehna bhi ek talent hai!",
+ "Picture abhi baaki hai!",
+ "Meter ne resign kar diya!",
+ "Vote karo aur hungama badhao!",
+ "Mission ka result: pending!",
+ "3... 2... 1... drama!",
+ "Entry dekh kar sab hairaan!",
+ "Aaj ka drama yaad rakha jayega!",
+ "Naam yaad rakhna!"
+];
+
+function getName(){
+ return nameInput.value.trim() || "SUPERSTAR";
+}
+
+photoInput.addEventListener("change",e=>{
+ const file=e.target.files[0];
+ if(!file)return;
+ if(!file.type.startsWith("image/")){
+  alert("Please image file upload karo.");
+  return;
+ }
+ const reader=new FileReader();
+ reader.onload=()=>{
+  const img=new Image();
+  img.onload=()=>{
+   photo=img;
+   statusText.textContent="Photo ready! Ab preview dekho 😎";
+   drawScene(0,0);
+  };
+  img.src=reader.result;
+ };
+ reader.readAsDataURL(file);
+});
+
+function roundedRect(x,y,w,h,r){
+ ctx.beginPath();
+ ctx.roundRect(x,y,w,h,r);
+}
+
+function drawPhoto(x,y,w,h,t){
+ roundedRect(x,y,w,h,35);
+ ctx.save();
+ ctx.clip();
+ ctx.fillStyle="#28233c";
+ ctx.fillRect(x,y,w,h);
+ if(photo){
+  const scale=Math.max(w/photo.width,h/photo.height);
+  const sw=photo.width*scale;
+  const sh=photo.height*scale;
+  const zoom=1+0.06*Math.sin(t*2);
+  const dw=sw*zoom,dh=sh*zoom;
+  ctx.drawImage(photo,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
+ }else{
+  ctx.fillStyle="#ffcf6b";
+  ctx.font="bold 120px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("?",x+w/2,y+h/2+40);
+ }
+ ctx.restore();
+ ctx.strokeStyle="#ffcf6b";
+ ctx.lineWidth=7;
+ roundedRect(x,y,w,h,35);
+ ctx.stroke();
+}
+
+function drawScene(index,t){
+ const s=scenes[index];
+ const nm=getName();
+ const W=canvas.width,H=canvas.height;
+
+ const gradient=ctx.createLinearGradient(0,0,W,H);
+ gradient.addColorStop(0,"#09091a");
+ gradient.addColorStop(.5,"#251044");
+ gradient.addColorStop(1,"#090910");
+ ctx.fillStyle=gradient;
+ ctx.fillRect(0,0,W,H);
+
+ // Moving background circles
+ for(let i=0;i<25;i++){
+  const x=(i*179+t*35)%W;
+  const y=(i*97+Math.sin(t+i)*50+H)%H;
+  ctx.beginPath();
+  ctx.arc(x,y,3+(i%4),0,Math.PI*2);
+  ctx.fillStyle="rgba(255,205,100,.35)";
+  ctx.fill();
+ }
+
+ // Header
+ ctx.textAlign="center";
+ ctx.fillStyle="#ffdb82";
+ ctx.font="bold 29px Arial";
+ ctx.fillText("THE LEGENDARY DRAMA SHOW",W/2,65);
+
+ // Scene counter
+ ctx.fillStyle="#ffffff";
+ ctx.font="22px Arial";
+ ctx.fillText("SCENE "+(index+1)+" / 20",W/2,110);
+
+ // Photo panel
+ drawPhoto(790,155,380,390,t);
+
+ // Name
+ ctx.textAlign="left";
+ ctx.shadowColor="#ff9d00";
+ ctx.shadowBlur=22;
+ ctx.fillStyle="#ffd66e";
+ ctx.font="bold 66px Arial";
+ let displayName=nm.length>17?nm.slice(0,17)+"...":nm;
+ ctx.fillText(displayName,85,250);
+ ctx.shadowBlur=0;
+
+ // Main title
+ ctx.fillStyle="white";
+ ctx.font="bold 42px Arial";
+ ctx.fillText(s[0],85,345);
+
+ // Subtitle
+ ctx.fillStyle="#d9c9f9";
+ ctx.font="27px Arial";
+ ctx.fillText(subtitles[index],85,410);
+
+ // Bottom banner
+ ctx.fillStyle="#ffca62";
+ ctx.fillRect(0,620,W,100);
+ ctx.textAlign="center";
+ ctx.fillStyle="#17101d";
+ ctx.font="bold 30px Arial";
+ ctx.fillText("SPECIAL VIDEO FOR "+nm.toUpperCase(),W/2,680);
+
+ // Animated sparkle
+ ctx.fillStyle="#fff2bb";
+ ctx.font="45px Arial";
+ ctx.fillText("✦",120+Math.sin(t*3)*30,520);
+ ctx.fillText("✦",650+Math.cos(t*2)*30,180);
+
+ // Scene progress
+ ctx.fillStyle="#4b3b58";
+ ctx.fillRect(0,710,W,10);
+ ctx.fillStyle="#ffd36e";
+ ctx.fillRect(0,710,W*((index+1)/20),10);
+}
+
+function speakScene(index){
+ if(!("speechSynthesis" in window))return;
+ speechSynthesis.cancel();
+ const text=getName()+". "+scenes[index][0]+". "+subtitles[index];
+ const utterance=new SpeechSynthesisUtterance(text);
+ utterance.lang="hi-IN";
+ utterance.rate=1;
+ utterance.pitch=1.05;
+ speechSynthesis.speak(utterance);
+}
+
+function playMusic(){
+ audioContext=new (window.AudioContext||window.webkitAudioContext)();
+ const destination=audioContext.createMediaStreamDestination();
+ const master=audioContext.createGain();
+ master.gain.value=.10;
+ master.connect(destination);
+
+ const notes=[261.63,329.63,392,329.63,293.66,349.23,440,349.23];
+ let n=0;
+
+ function beat(){
+  if(!audioContext)return;
+  const osc=audioContext.createOscillator();
+  const gain=audioContext.createGain();
+  osc.type="sine";
+  osc.frequency.value=notes[n%notes.length];
+  gain.gain.setValueAtTime(.0001,audioContext.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.16,audioContext.currentTime+.04);
+  gain.gain.exponentialRampToValueAtTime(.0001,audioContext.currentTime+.35);
+  osc.connect(gain);
+  gain.connect(master);
+  osc.start();
+  osc.stop(audioContext.currentTime+.38);
+  n++;
+ }
+ beat();
+ musicTimer=setInterval(beat,400);
+ return destination.stream;
+}
+
+function stopMusic(){
+ if(musicTimer)clearInterval(musicTimer);
+ musicTimer=null;
+ if(audioContext){
+  audioContext.close();
+  audioContext=null;
+ }
+}
+
+function animationFrame(){
+ if(!playing)return;
+
+ const elapsed=(performance.now()-startTime)/1000;
+ const index=Math.floor(elapsed/3);
+
+ if(index>=20){
+  finishRecording();
+  return;
+ }
+
+ const localTime=elapsed%3;
+ drawScene(index,elapsed);
+
+ if(index!==lastScene){
+  lastScene=index;
+  speakScene(index);
+ }
+
+ requestAnimationFrame(animationFrame);
+}
+
+function startPreview(){
+ if(playing)return;
+ if(!getName()){
+  alert("Naam likho!");
+  return;
+ }
+ previewing=true;
+ playing=true;
+ lastScene=-1;
+ startTime=performance.now();
+ statusText.textContent="Preview chal raha hai...";
+ animationFrame();
+}
+
+function stopPreview(){
+ playing=false;
+ previewing=false;
+ if("speechSynthesis" in window)speechSynthesis.cancel();
+ statusText.textContent="Preview stopped.";
+}
+
+function finishRecording(){
+ if(!playing)return;
+ playing=false;
+ if("speechSynthesis" in window)speechSynthesis.cancel();
+
+ if(recorder && recorder.state!=="inactive"){
+  recorder.stop();
+ }
+ statusText.textContent="Video ready ho rahi hai...";
+}
+
+async function createVideo(){
+ if(playing)return;
+ if(!getName()){
+  alert("Pehle naam likho!");
+  return;
+ }
+ if(!photo){
+  alert("Pehle apni photo upload karo!");
+  return;
+ }
+ if(!canvas.captureStream || !window.MediaRecorder){
+  alert("Is browser mein video recording supported nahi hai. Chrome use karo.");
+  return;
+ }
+
+ makeBtn.disabled=true;
+ chunks=[];
+ lastScene=-1;
+
+ try{
+  const videoStream=canvas.captureStream(30);
+  const audioStream=playMusic();
+
+  const combined=new MediaStream([
+   ...videoStream.getVideoTracks(),
+   ...audioStream.getAudioTracks()
+  ]);
+
+  const mimeTypes=[
+   "video/webm;codecs=vp9,opus",
+   "video/webm;codecs=vp8,opus",
+   "video/webm"
+  ];
+  const mime=mimeTypes.find(type=>MediaRecorder.isTypeSupported(type));
+  recorder=new MediaRecorder(combined,mime?{mimeType:mime}:{});
+
+  recorder.ondataavailable=e=>{
+   if(e.data.size>0)chunks.push(e.data);
+  };
+
+  recorder.onstop=()=>{
+   const blob=new Blob(chunks,{type:"video/webm"});
+   const url=URL.createObjectURL(blob);
+   const a=document.createElement("a");
+   a.href=url;
+   a.download=getName().replace(/[^a-z0-9]/gi,"_")+"_drama_video.webm";
+   document.body.appendChild(a);
+   a.click();
+   a.remove();
+
+   setTimeout(()=>URL.revokeObjectURL(url),30000);
+   videoStream.getTracks().forEach(t=>t.stop());
+   audioStream.getTracks().forEach(t=>t.stop());
+   stopMusic();
+
+   statusText.textContent="🎉 Video download ho gayi!";
+   makeBtn.disabled=false;
+  };
+
+  recorder.start();
+  playing=true;
+  previewing=false;
+  startTime=performance.now();
+  statusText.textContent="🎬 20 scenes record ho rahe hain...";
+  animationFrame();
+
+ }catch(error){
+  playing=false;
+  stopMusic();
+  makeBtn.disabled=false;
+  statusText.textContent="Error: "+error.message;
+ }
+}
+
+function finishRecording(){
+ if(!playing)return;
+ playing=false;
+ if("speechSynthesis" in window)speechSynthesis.cancel();
+ if(recorder && recorder.state!=="inactive")recorder.stop();
+}
+
+document.getElementById("previewBtn").onclick=()=>{
+ if(playing){
+  stopPreview();
+  return;
+ }
+ startPreview();
+};
+
+makeBtn.onclick=createVideo;
+
+// Initial screen
+drawScene(0,0);
+</script>
+</body>
+</html>
